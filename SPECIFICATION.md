@@ -84,9 +84,13 @@ as part of a recursive operation. Enter does not execute programs.
 2. Reject invalid Next names, traversal components, ambiguous case collisions
    and file/directory conflicts. Treat a failed listing as a failure, never
    as an empty destination. Recheck the selected objects before changes.
-3. Prompt once per conflict with skip, overwrite and cancel. Copy directly
-   to the requested filename in either direction. On overwrite, write in
-   place. Keep completed and partial files after errors. No temporary names,
+3. On a file conflict offer **O** Overwrite, **A** Overwrite All, **S** Skip,
+   **N** Skip All and **Esc** Cancel. Both bulk choices apply to this and
+   subsequent file conflicts in the current copy or move, including
+   subdirectories. Reset the choice on completion, cancellation or error.
+   Skip All still transfers new files. Copy directly to the requested
+   filename in either direction. On overwrite, write in place.
+   Keep completed and partial files after errors. No temporary names,
    automatic backups, renames, read-back downloads or retries for Copy.
    Check the returned status and size. Empty downloads use the listing
    because the 0.5.8 binary endpoint rejects zero-byte results.

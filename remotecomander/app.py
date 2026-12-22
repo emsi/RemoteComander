@@ -263,6 +263,7 @@ class Commander(Screen):
                 changed = [p for p in changed if not isinstance(p.side, SPI)]
             raise
         finally:
+            self.overwrite_remaining = None
             self.job = None
             self.stopping = False
             for pane in changed:

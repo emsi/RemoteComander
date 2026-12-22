@@ -100,8 +100,12 @@ confirmation. There is no trash folder.
 ## Transfer behaviour and limits
 
 - Copies include hidden files, nested directories and empty entries. Existing
-  directories merge. Extra destination files stay in place. Choose **O** to
-  replace a conflicting file, **S** to skip it or **Esc** to stop.
+  directories merge. Extra destination files stay in place.
+- When a file exists, press **O** to overwrite it, **S** to skip it or
+  **Esc** to stop. **A Overwrite All** and **N Skip All** apply to this
+  conflict and all remaining conflicts in the current copy or move,
+  including subdirectories. New files still transfer. The next operation
+  asks again.
 - The manager checks the tree before writing. Links, special files, incompatible
   names and ambiguous case matches can stop a transfer. Each request uses a
   full Next path such as `D:/Games/MyGame/game.bas`.

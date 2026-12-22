@@ -82,6 +82,7 @@ class Screen:
         self.mode = ""
         self.active = 0
         self.panels = []
+        self.overwrite_remaining = None
         win.keypad(True)
         c.set_escdelay(40)
         try:
@@ -293,8 +294,15 @@ class Screen:
             raise Cancelled()
 
     def conflict(self, path):
-        return self.choice("File already exists", path, " O Overwrite   S Skip   Esc Cancel",
-                           ("o", "s")) == "o"
+        if self.overwrite_remaining is not None:
+            return self.overwrite_remaining
+        key = self.choice("File already exists", path + '\n\n"All" applies to this transfer only.',
+                          " O Overwrite  A Overwrite All  S Skip  N Skip All  Esc Cancel",
+                          ("o", "a", "s", "n"))
+        overwrite = key in ("o", "a")
+        if key in ("a", "n"):
+            self.overwrite_remaining = overwrite
+        return overwrite
 
     def ask(self, title, default="", password=False):
         value = default
