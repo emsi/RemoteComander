@@ -155,8 +155,8 @@ python3 -B -m unittest discover -v
 
 ### Build a single-file launcher
 
-The following command packages only the application modules. Run it at the
-repository root. The resulting `RemoteComander.pyz` can be used from any
+Run this command at the repository root to package the application modules
+and the license. The resulting `RemoteComander.pyz` can be used from any
 directory on a Linux host with Python and curses.
 
 ```sh
@@ -165,8 +165,15 @@ import zipapp
 zipapp.create_archive(
     ".", "RemoteComander.pyz", interpreter="/usr/bin/env python3",
     main="remotecomander.__main__:main",
-    filter=lambda path: path.parent.as_posix() == "remotecomander" and path.suffix == ".py",
+    filter=lambda path: path.as_posix() == "LICENSE" or (
+        path.parent.as_posix() == "remotecomander" and path.suffix == ".py"
+    ),
 )
 PY
 python3 RemoteComander.pyz --demo
 ```
+
+## License
+
+RemoteComander is distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
+Its SPDX identifier is `LicenseRef-MITNC-1.0`.
