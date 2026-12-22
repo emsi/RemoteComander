@@ -3,11 +3,14 @@
 ## Quick start
 
 [**Download RemoteComander.pyz**](https://github.com/emsi/RemoteComander/releases/latest/download/RemoteComander.pyz)
-from the [latest release](https://github.com/emsi/RemoteComander/releases/latest).
+from the [latest release](https://github.com/emsi/RemoteComander/releases/latest)
+to copy files and whole folders between Linux and your ZX Spectrum Next.
+
 Open a Linux terminal in the download directory and run `chmod +x RemoteComander.pyz` once.
 
+Make sure you can reach the AlpineNext web panel on the Pi Zero accelerator.
 On the Next, start `.spiserv` from NextBASIC and leave it running.
-Replace `<AlpineNext_IP>`, including the brackets, with the Pi’s IP address.
+In the Linux terminal, replace `<AlpineNext_IP>`, including the brackets, with the Pi’s IP address.
 
 ```sh
 ./RemoteComander.pyz --host <AlpineNext_IP>
@@ -18,28 +21,27 @@ because the connection uses unencrypted HTTP. The left pane opens the
 current directory and the right pane opens `C:/` on the Next.
 
 You need Python 3.11+ with curses and a UTF-8 terminal at least 80 × 24.
-The launcher has no pip dependencies.
+The launcher has no pip dependencies. To try it without a Next, run
+[`./RemoteComander.pyz --demo`](#try-a-whole-directory).
 
-## Using RemoteComander
+## Two panes, one keyboard
 
-A two-pane Linux terminal file manager for the ZX Spectrum Next. The left pane
-shows local files. The right pane reaches Next drives through the AlpineNext
-web panel on the Pi Zero and SPIServe over SPI. The number row follows
-[Calm Commander](https://shrek128.itch.io/calmcommander).
+RemoteComander uses the two-pane layout of Norton Commander and the number
+keys of [Calm Commander](https://shrek128.itch.io/calmcommander).
+Choose a destination in one pane, switch to the other with **Tab** and press
+**5** to copy the highlighted file or folder. Press **D** to change Next drives.
 
-```text
- RemoteComander   DEMO • temporary drives     D Drive  R Refresh  H Help  Q Quit
-┌─ 1 LOCAL  /                         ─┐┌─ 2 NEXT  C:/Games                   ─┐
-│  Name                     │      Size││  Name                     │      Size│
-│ /MyGame                   │     <DIR>││ /..                       │     <DIR>│
-│  notes.txt                │        35││  README.TXT               │        30│
-├──────────────────────────────────────┤├──────────────────────────────────────┤
-│ 1 file   1 dir   35 B                ││ 1 file   0 dirs   30 B               │
-└──────────────────────────────────────┘└──────────────────────────────────────┘
- MyGame
- Tab Switch   Space Mark   G Go to   S Search   +/- Mask   * Invert
-1Local  2Next   3View   4Edit   5Copy   6Move   7MkDir  8Delete 9Rename 0Menu
-```
+![RemoteComander in demo mode with MyGame selected on Linux and C:/Games open in the Next pane](docs/images/remotecomander.png)
+
+<details>
+<summary>Watch a 25-second demo of copying a folder and checking its subfolders</summary>
+
+![Keyboard walkthrough showing the copy prompt, transfer progress and the files inside C:/Games/MyGame/Levels](docs/images/copy-folder.gif)
+
+The screenshot and recording use the offline demo with extra sample files.
+The recording pauses at each step so you can follow the keys.
+
+</details>
 
 ## Try a whole directory
 
@@ -60,6 +62,16 @@ To practice with temporary files on both sides, start the offline demo.
 For several selections, mark each with **Space** before pressing **5**.
 To download a directory, choose the local destination first, then highlight
 the directory on the Next and press **5**.
+
+## Compatibility
+
+| Setup | What to expect |
+| --- | --- |
+| Linux | Tested on x86-64 Ubuntu 24.04 with Python 3.12 and ncurses 6.4. The `.pyz` requires Python 3.11 or later with curses. |
+| ZX Spectrum Next | A user reported a successful multi-file upload on a KS3 Issue 5 Next with a Pi Zero accelerator. Other board revisions are unverified. |
+| Pi and Next software | The Pi must be reachable over the LAN. RemoteComander targets the AlpineNext 0.5.8 web panel, which talks to SPIServe on the Next over SPI. |
+| Offline demo | Runs on Linux using temporary folders for both panes. No Pi, Next or network connection required. |
+| Other systems | Native Windows is unsupported. WSL, macOS and BSD are untested. |
 
 ## Connection options and troubleshooting
 
@@ -153,10 +165,10 @@ confirmation. There is no trash folder.
 ## Development and verification
 
 Read the [specification](SPECIFICATION.md) for the controls, protocol references
-and hardware acceptance plan. The implementation targets AlpineNext 0.5.8.
+and hardware acceptance plan.
 The tests use disposable directories, a loopback HTTP server and a real curses
 session in a private tmux server. The terminal tests skip if tmux is absent.
-They do not contact a Pi. Physical SD-card compatibility still needs validation.
+They do not contact a Pi.
 
 ```sh
 python3 -B -m unittest discover -v
