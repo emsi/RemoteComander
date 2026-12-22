@@ -1,5 +1,27 @@
 # RemoteComander
 
+## Quick start
+
+[**Download RemoteComander.pyz**](https://github.com/emsi/RemoteComander/releases/latest/download/RemoteComander.pyz)
+from the [latest release](https://github.com/emsi/RemoteComander/releases/latest).
+Open a Linux terminal in the download directory and run `chmod +x RemoteComander.pyz` once.
+
+On the Next, start `.spiserv` from NextBASIC and leave it running.
+Replace `<AlpineNext_IP>`, including the brackets, with the Pi’s IP address.
+
+```sh
+./RemoteComander.pyz --host <AlpineNext_IP>
+```
+
+Enter your AlpineNext dashboard password when prompted. Use a trusted LAN
+because the connection uses unencrypted HTTP. The left pane opens the
+current directory and the right pane opens `C:/` on the Next.
+
+You need Python 3.11+ with curses and a UTF-8 terminal at least 80 × 24.
+The launcher has no pip dependencies.
+
+## Using RemoteComander
+
 A two-pane Linux terminal file manager for the ZX Spectrum Next. The left pane
 shows local files. The right pane reaches Next drives through the AlpineNext
 web panel on the Pi Zero and SPIServe over SPI. The number row follows
@@ -21,11 +43,10 @@ web panel on the Pi Zero and SPIServe over SPI. The number row follows
 
 ## Try a whole directory
 
-From the repository root, use a UTF-8 terminal at least 80 × 24 and Python
-3.11+ with curses. There are no pip dependencies or installation steps.
+To practice with temporary files on both sides, start the offline demo.
 
 ```sh
-python3 -m remotecomander --demo
+./RemoteComander.pyz --demo
 ```
 
 1. Press **2**, **End**, **Enter** to open `C:/Games`.
@@ -40,24 +61,12 @@ For several selections, mark each with **Space** before pressing **5**.
 To download a directory, choose the local destination first, then highlight
 the directory on the Next and press **5**.
 
-## Connect to a Next
+## Connection options and troubleshooting
 
-Use the Pi's web panel address on a trusted LAN. HTTP Basic sends credentials
-without encryption. The tool prompts for the dashboard password, keeps it in
-memory and never saves it to a configuration file. It uses no SSH.
-
-1. Make sure the Next is idle and start `.spiserv` from NextBASIC. Leave the
-   server running. Avoid simultaneous operations from the browser's Files tab.
-2. Replace `PI_HOST` with the Pi hostname or IPv4 address. Run the command
-   from this directory and enter the dashboard password at the masked prompt.
-
-   ```sh
-   python3 -m remotecomander --host PI_HOST --local "$HOME" --drive C:/
-   ```
-
-3. Check that the right pane shows the expected card contents before writing.
-   Use **D** to change drives. For the first transfer, use a small disposable
-   directory, download it into a fresh local directory and compare the files.
+RemoteComander keeps the dashboard password in memory and uses no SSH.
+Avoid simultaneous operations from the browser’s Files tab. Check the right
+pane before writing and press **D** to change drives. For a first transfer,
+try copying a small directory to the Next and back into a fresh local folder.
 
 The defaults are port 8080, user `root`, the current local directory and
 `C:/`. Override them with `--port`, `--user`, `--local` and `--drive`
@@ -170,7 +179,7 @@ zipapp.create_archive(
     ),
 )
 PY
-python3 RemoteComander.pyz --demo
+./RemoteComander.pyz --demo
 ```
 
 ## License
