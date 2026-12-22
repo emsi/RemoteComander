@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 import time
 import unittest
 
@@ -113,6 +113,46 @@ class TerminalTests(unittest.TestCase):
         self.keys("q")
         self.wait("EXIT-0")
 
+    def test_upload_waits_for_each_card_confirmation(self):
+        server = self.connect()
+        (self.base / "local/other.bin").write_bytes(b"first")
+        self.keys("1", "r", "*")
+        self.wait("2 marked")
+        replies = {"other.bin": Event(), "test.bin": Event()}
+        for event in replies.values():
+            self.addCleanup(event.set)
+
+        def delayed(handler, path, data):
+            path.write_bytes(data)
+            replies[path.name].wait(5)
+            handler.send({"ok": True, "size": len(data)})
+
+        server.upload = delayed
+        self.keys("5")
+        self.wait("Copy 2 entries")
+        self.keys("y")
+        first = self.wait("Waiting for write confirmation")
+        self.assertIn("Confirmed    0 / 10 bytes", first)
+        self.assertNotIn("100%", first)
+        pulse = next(line for line in first.splitlines() if "▒▓████▓▒" in line)
+        self.wait("Elapsed    00:01")
+        later = self.wait("Waiting for write confirmation")
+        self.assertNotIn(pulse, later)
+        self.assertIn("Confirmed    0 / 10 bytes", later)
+
+        replies["other.bin"].set()
+        self.wait("Copy  2/2")
+        second = self.wait("Waiting for write confirmation")
+        self.assertIn("Confirmed    5 / 10 bytes", second)
+        self.assertIn("50%", second)
+        self.assertNotIn("100%", second)
+        replies["test.bin"].set()
+        self.wait("10 bytes copied")
+        self.assertEqual([op for _, op, _ in server.calls if op != "list"],
+                         ["upload", "upload"])
+        self.keys("q")
+        self.wait("EXIT-0")
+
     def test_stop_during_slow_upload(self):
         server = self.connect()
         (self.base / "local/other.bin").write_bytes(b"second")
@@ -131,7 +171,9 @@ class TerminalTests(unittest.TestCase):
         self.keys("5")
         self.wait("Copy 2 entries")
         self.keys("y")
-        self.wait("Waiting for Pi result")
+        screen = self.wait("Waiting for write confirmation")
+        self.assertIn("Pi → Next SD card", screen)
+        self.assertNotIn("100%", screen)
         self.keys("Escape")
         self.wait("Stop requested")
         self.wait("Cancelled")
@@ -144,8 +186,11 @@ class TerminalTests(unittest.TestCase):
         server = self.connect()
         data = bytes(range(256)) * 256
         (self.base / "C/Disk.adf").write_bytes(data)
+        ready = Event()
+        self.addCleanup(ready.set)
 
         def slow(handler, data):
+            ready.wait(5)
             handler.send_response(200)
             handler.send_header("Content-Type", "application/octet-stream")
             handler.send_header("Content-Length", str(len(data)))
@@ -158,6 +203,10 @@ class TerminalTests(unittest.TestCase):
         self.keys("2", "r", "5")
         self.wait("Copy 1 entries")
         self.keys("y")
+        screen = self.wait("Waiting for file data")
+        self.assertIn("Next SD card → Pi", screen)
+        self.assertIn("▒▓████▓▒", screen)
+        ready.set()
         screen = self.wait("Received from Pi    32,768 / 65,536 bytes")
         self.assertIn("50%", screen)
         self.wait("65,536 bytes copied")
@@ -181,12 +230,12 @@ class TerminalTests(unittest.TestCase):
         self.keys("y")
         self.wait("File already exists")
         self.keys("o")
-        screen = self.wait("Waiting for Pi reply")
+        screen = self.wait("Waiting for write confirmation")
         self.assertIn("Copy  1/1", screen)
         self.assertIn("C:/test.bin", screen)
         self.assertIn("Sent to Pi", screen)
-        self.assertIn("100%", screen)
-        self.assertIn("Copied     0 / 5 bytes", screen)
+        self.assertNotIn("100%", screen)
+        self.assertIn("Confirmed    0 / 5 bytes", screen)
         self.cmd("resize-window", "-t", "app", "-x", "100", "-y", "27")
         self.assertIn("Elapsed    00:01", self.wait("Elapsed    00:01"))
         screen = self.wait("Timed out")

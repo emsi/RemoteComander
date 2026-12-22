@@ -109,11 +109,13 @@ confirmation. There is no trash folder.
   place. Copy does not rename, stage, back up, retry or download a second
   copy. It checks the Pi's result and size. An interrupted write can leave
   a partial file under the chosen name, including after an overwrite.
-- The progress window shows the current path, step, file number, bytes and
-  time. The first bar measures bytes sent to or received from the Pi.
-  **100% sent** can still mean the Pi is writing the card. Only the Pi's
-  final success response counts an upload toward the overall copied total.
-  The web interface supplies no intermediate SD-card byte count.
+- The first bar measures the transfer between Linux and the Pi. After sending
+  a file, RemoteComander shows **Waiting for write confirmation** with a
+  moving indicator and a timer. The Pi reports only the final result of the
+  SD-card write. The indicator shows that the request is pending.
+- **Confirmed** counts whole files in bytes. During an upload the total
+  advances when the Pi confirms each file. During a download it advances
+  after the local write completes.
 - One worker handles Pi requests in sequence. The terminal stays responsive.
   **Esc** requests a stop between steps. A pending request can still finish
   or time out. Files are buffered individually in memory.

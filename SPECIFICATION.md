@@ -92,8 +92,11 @@ as part of a recursive operation. Enter does not execute programs.
    because the 0.5.8 binary endpoint rejects zero-byte results.
 4. Keep Pi HTTP work on a single worker thread. Draw a progress dialog with
    source, destination, entry count, current step, byte counts and elapsed
-   time. Distinguish socket progress from Pi completion. Keep input and
-   resizing responsive while waiting. Report the failed operation, path,
+   time. Show a percentage for measurable network transfers. While waiting
+   for the Pi to confirm a card write, replace the file percentage with
+   an animated indicator and elapsed wait time. Advance the confirmed total
+   only after a successful write. Keep input and resizing responsive while
+   waiting. Report the failed operation, path,
    any server error and the known byte counts. After a timeout, show the
    error immediately and leave the next remote refresh to the operator.
 5. For moves, retain sources until all copies have succeeded. On skips,

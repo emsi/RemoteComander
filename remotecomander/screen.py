@@ -215,19 +215,34 @@ class Screen:
 
         line(0, "From  " + fit(item.source, n-6, tail=True))
         line(1, "To    " + fit(item.target, n-6, tail=True))
-        line(3, f"{job.phase}    {item.entry.size:,} bytes", "title")
-        amount, label = 0, "File"
-        if activity:
-            busy = "◐◓◑◒"[int(now*5) % 4]
-            line(4, f"{busy} {activity.step}  ({activity.action})")
-            line(5, f"Request {now-activity.started:.1f}s    Idle {now-activity.updated:.1f}s    "
-                    f"Socket limit {activity.limit:g}s")
-            if activity.action in ("upload", "download"):
-                amount = activity.done
-                label = "Sent to Pi" if activity.action == "upload" else "Received from Pi"
-        line(6, f"{label}    {amount:,} / {item.entry.size:,} bytes")
-        bar(7, amount, item.entry.size)
-        line(9, f"Copied     {job.completed:,} / {job.total:,} bytes")
+        # After the HTTP body is sent the Pi gives us only a final result.
+        # Keep the completed byte count separate from this unmeasured wait.
+        waiting = activity is not None and activity.step.startswith("Waiting")
+        sent = activity is not None and activity.action == "upload" and (
+            waiting or activity.done == item.entry.size > 0)
+        if sent or (waiting and activity.action == "download"):
+            line(3, "Pi → Next SD card" if sent else "Next SD card → Pi", "title")
+            label = "Sent to Pi" if sent else "Requested from Next"
+            line(4, f"{label}    {item.entry.size:,} bytes")
+            line(5, "The Pi reports only the final result of the card operation.")
+            message = "Waiting for write confirmation" if sent else "Waiting for file data"
+            line(6, f"{message}    {now-activity.updated:.1f}s    Socket limit {activity.limit:g}s")
+            pulse = "▒▓████▓▒"
+            travel = n - len(pulse)
+            offset = travel - abs(int((now - activity.started) * 20) % (2 * travel) - travel)
+            line(7, "░"*offset + pulse + "░"*(travel-offset), "input")
+        else:
+            line(3, f"{job.phase}    {item.entry.size:,} bytes", "title")
+            if activity:
+                busy = "◐◓◑◒"[int(now*5) % 4]
+                line(4, f"{busy} {activity.step}  ({activity.action})")
+                line(5, f"Request {now-activity.started:.1f}s    Idle {now-activity.updated:.1f}s    "
+                        f"Socket limit {activity.limit:g}s")
+                if activity.action in ("upload", "download") and activity.size:
+                    label = "Sent to Pi" if activity.action == "upload" else "Received from Pi"
+                    line(6, f"{label}    {activity.done:,} / {activity.size:,} bytes")
+                    bar(7, activity.done, activity.size)
+        line(9, f"Confirmed    {job.completed:,} / {job.total:,} bytes")
         bar(10, job.completed, job.total)
         line(11, f"Elapsed    {elapsed//60:02d}:{elapsed%60:02d}")
         line(13, "Stop requested · waiting for the current request" if stopping
