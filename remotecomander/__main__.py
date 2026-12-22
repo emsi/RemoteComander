@@ -1,5 +1,6 @@
 """Run from the checkout with python3 -m remotecomander."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import curses
 import math
 import os
@@ -19,12 +20,14 @@ def main():
     mode.add_argument("--demo", action="store_true", help="temporary sample drives, no network")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--user", default="root", help="AlpineNext dashboard user")
-    parser.add_argument("--timeout", type=float, default=60, help="socket timeout in seconds")
+    parser.add_argument("--timeout", type=float, help="socket timeout in seconds (60, 300 for file replies)")
     parser.add_argument("--local", help="local start directory (default: current directory)")
     parser.add_argument("--drive", default="C:/", help="initial Next drive or path, e.g. D or D:/Games")
     args = parser.parse_args()
-    if not 0 < args.port < 65536 or not math.isfinite(args.timeout) or args.timeout <= 0:
-        parser.error("Use a valid port and a positive timeout")
+    if not 0 < args.port < 65536:
+        parser.error("Use a valid port")
+    if args.timeout is not None and not 0 < args.timeout < math.inf:
+        parser.error("Use a positive, finite timeout")
     if re.fullmatch("[a-zA-Z]", args.drive):
         args.drive += ":/"
     elif not re.match("[a-zA-Z]:", args.drive):
@@ -41,7 +44,8 @@ def main():
         parser.error("Run in an interactive terminal")
 
     def start(win, demo):
-        Commander(win, args, demo).run()
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="pi") as worker:
+            Commander(win, args, worker, demo).run()
 
     try:
         if args.demo:

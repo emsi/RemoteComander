@@ -84,16 +84,18 @@ as part of a recursive operation. Enter does not execute programs.
 2. Reject invalid Next names, traversal components, ambiguous case collisions
    and file/directory conflicts. Treat a failed listing as a failure, never
    as an empty destination. Recheck the selected objects before changes.
-3. Prompt before replacing a file. Offer skip, overwrite and cancel.
-   Show current file, progress and an outcome including skipped items.
-   Never assume HTTP 200 means success. Check JSON errors, sizes and data
-   read back from the target. An empty file requires a listing check since
-   the 0.5.8 binary download endpoint rejects zero-byte results.
-4. Stage new data under a temporary sibling name. Verify before publishing.
-   Protect existing data when replacing, report any recovery name left on
-   failure, and do not claim atomic multi-file transactions. A failed
-   transfer can leave completed files on the destination. Never automatically
-   retry a write with an unknown outcome.
+3. Prompt once per conflict with skip, overwrite and cancel. Copy directly
+   to the requested filename in either direction. On overwrite, write in
+   place. Keep completed and partial files after errors. No temporary names,
+   automatic backups, renames, read-back downloads or retries for Copy.
+   Check the returned status and size. Empty downloads use the listing
+   because the 0.5.8 binary endpoint rejects zero-byte results.
+4. Keep Pi HTTP work on a single worker thread. Draw a progress dialog with
+   source, destination, entry count, current step, byte counts and elapsed
+   time. Distinguish socket progress from Pi completion. Keep input and
+   resizing responsive while waiting. Report the failed operation, path,
+   any server error and the known byte counts. After a timeout, show the
+   error immediately and leave the next remote refresh to the operator.
 5. For moves, retain sources until all copies have succeeded. On skips,
    cancellation or failed verification, do not start deleting sources.
    Confirm recursive deletion with the target and item count. Failures
@@ -112,7 +114,9 @@ as part of a recursive operation. Enter does not execute programs.
   paths, binary bodies, empty files, failures and explicit server start.
 - Round-trip a marked directory tree containing nested folders, spaces, empty
   entries and binary data. Test conflicts, cancellation, failure recovery,
-  source retention, rename and deletion.
+  source retention, rename and deletion. Check the HTTP request sequence
+  for a direct overwrite and simulate a Pi that writes only part of the file
+  before timing out. Check that the progress dialog updates during the wait.
 - Qualify real hardware separately. Explain the planned requests first. With
   permission, verify read-only C: and D: listings, then use a dedicated test
   directory for a round trip and compare the bytes. Do not report the physical

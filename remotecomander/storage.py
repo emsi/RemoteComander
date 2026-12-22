@@ -101,7 +101,7 @@ class Storage:
     def read(self, path, size):
         raise NotImplementedError
 
-    def write_new(self, path, data, *, replaces=None):
+    def write(self, path, data, previous=None, *, replaces=None):
         raise NotImplementedError
 
     def mkdir(self, path):
@@ -144,11 +144,18 @@ class Local(Storage):
             raise FileError(f"Size changed while reading {path}")
         return data
 
-    def write_new(self, path, data, *, replaces=None):
-        def private(name, flags):
-            return os.open(name, flags, 0o600)
+    def write(self, path, data, previous=None, *, replaces=None):
+        def regular(name, flags):
+            return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
 
-        with open(self.native(path), "xb", opener=private) as stream:
+        # Check the opened file before truncating an approved overwrite.
+        with open(self.native(path), "r+b" if previous else "xb", opener=regular) as stream:
+            if previous:
+                st = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(st.st_mode) or st.st_size != previous.size
+                        or (st.st_dev, st.st_ino, st.st_mtime_ns) != previous.stamp):
+                    raise FileError(f"Destination changed: {path}")
+                stream.truncate(0)
             stream.write(data)
             stream.flush()
             if replaces:

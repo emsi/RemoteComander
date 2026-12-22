@@ -49,7 +49,7 @@ class TerminalTests(unittest.TestCase):
         self.keys("5")
         self.wait("Copy 4 entries")
         self.keys("y")
-        self.wait("36 bytes verified")
+        self.wait("36 bytes copied")
         self.keys("2", "End", "Enter")
         self.wait("C:/MyGame")
         self.keys("End", "3")
@@ -78,7 +78,7 @@ class TerminalTests(unittest.TestCase):
         self.keys("q")
         self.wait("EXIT-0")
 
-    def test_terminal_to_http(self):
+    def connect(self, timeout=5):
         for name in ("local", "C", "D"):
             (self.base / name).mkdir()
         (self.base / "local/test.bin").write_bytes(b"\x00\xffXYZ")
@@ -88,11 +88,15 @@ class TerminalTests(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
-        self.start("--host", "127.0.0.1", "--port", str(server.server_port),
+        self.start("--host", "127.0.0.1", "--port", str(server.server_port), "--timeout", str(timeout),
                    "--user", "test", "--local", str(self.base / "local"))
         self.wait("password")
         self.keys("test", "Enter")
         self.wait("SPIServe connected")
+        return server
+
+    def test_terminal_to_http(self):
+        server = self.connect()
         self.keys("p")
         self.wait("Next RAM")
         self.keys("n")
@@ -103,8 +107,96 @@ class TerminalTests(unittest.TestCase):
         self.keys("1", "End", "5")
         self.wait("Copy 1 entries")
         self.keys("y")
-        self.wait("5 bytes verified")
+        self.wait("5 bytes copied")
         self.assertEqual((self.base / "D/test.bin").read_bytes(), b"\x00\xffXYZ")
         self.assertFalse((self.base / "C/test.bin").exists())
         self.keys("q")
+        self.wait("EXIT-0")
+
+    def test_stop_during_slow_upload(self):
+        server = self.connect()
+        (self.base / "local/other.bin").write_bytes(b"second")
+        self.keys("1", "r", "*")
+        self.wait("2 marked")
+
+        def slow(handler, path, data):
+            path.write_bytes(data)
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/json")
+            handler.end_headers()
+            time.sleep(.8)
+            handler.wfile.write(b'{"ok":true,"size":6}')
+
+        server.upload = slow
+        self.keys("5")
+        self.wait("Copy 2 entries")
+        self.keys("y")
+        self.wait("Waiting for Pi result")
+        self.keys("Escape")
+        self.wait("Stop requested")
+        self.wait("Cancelled")
+        self.assertEqual((self.base / "C/other.bin").read_bytes(), b"second")
+        self.assertFalse((self.base / "C/test.bin").exists())
+        self.keys("q")
+        self.wait("EXIT-0")
+
+    def test_download_progress(self):
+        server = self.connect()
+        data = bytes(range(256)) * 256
+        (self.base / "C/Disk.adf").write_bytes(data)
+
+        def slow(handler, data):
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/octet-stream")
+            handler.send_header("Content-Length", str(len(data)))
+            handler.end_headers()
+            handler.wfile.write(data[:32768])
+            time.sleep(.8)
+            handler.wfile.write(data[32768:])
+
+        server.download = slow
+        self.keys("2", "r", "5")
+        self.wait("Copy 1 entries")
+        self.keys("y")
+        screen = self.wait("Received from Pi    32,768 / 65,536 bytes")
+        self.assertIn("50%", screen)
+        self.wait("65,536 bytes copied")
+        self.assertEqual((self.base / "local/Disk.adf").read_bytes(), data)
+        self.assertEqual([x[1] for x in server.calls if x[1] != "list"], ["download"])
+        self.keys("q")
+        self.wait("EXIT-0")
+
+    def test_partial_upload_during_timeout(self):
+        server = self.connect(timeout=1.6)
+        target = self.base / "C/test.bin"
+        target.write_bytes(b"original")
+
+        def partial(handler, path, data):
+            path.write_bytes(data[:2])
+            time.sleep(2)
+
+        server.upload = partial
+        self.keys("1", "End", "5")
+        self.wait("Copy 1 entries")
+        self.keys("y")
+        self.wait("File already exists")
+        self.keys("o")
+        screen = self.wait("Waiting for Pi reply")
+        self.assertIn("Copy  1/1", screen)
+        self.assertIn("C:/test.bin", screen)
+        self.assertIn("Sent to Pi", screen)
+        self.assertIn("100%", screen)
+        self.assertIn("Copied     0 / 5 bytes", screen)
+        self.cmd("resize-window", "-t", "app", "-x", "100", "-y", "27")
+        self.assertIn("Elapsed    00:01", self.wait("Elapsed    00:01"))
+        screen = self.wait("Timed out")
+        for text in ("upload", "1.6s", "5 / 5 bytes sent to Pi", "Destination may be partial"):
+            self.assertIn(text, screen)
+        self.assertNotIn(".TMP", screen)
+        self.assertNotIn(".BAK", screen)
+        self.assertEqual(target.read_bytes(), b"\x00\xff")
+        self.assertEqual((self.base / "local/test.bin").read_bytes(), b"\x00\xffXYZ")
+        self.assertEqual([x[1] for x in server.calls if x[1] != "list"], ["upload"])
+        self.assertEqual(server.calls[-1][1], "upload")
+        self.keys("Escape", "q")
         self.wait("EXIT-0")

@@ -1,14 +1,16 @@
 """RemoteComander key dispatch and connection lifecycle."""
+from concurrent.futures import wait
 import curses as c
 import os
 from pathlib import Path
 import shlex
 import subprocess
 import tempfile
+from time import monotonic
 
-from .operations import Cancelled, Operations
+from .operations import Cancelled, Operations, TransferProgress
 from .panel import Panel
-from .screen import BACK, ENTER, Screen
+from .screen import BACK, ENTER, Screen, wrapped
 from .spi import AuthenticationError, SPI
 from .storage import FileError, Local, SampleLocal, child
 
@@ -40,9 +42,12 @@ def text_lines(data):
 
 
 class Commander(Screen):
-    def __init__(self, win, args, demo=None):
+    def __init__(self, win, args, worker, demo=None):
         super().__init__(win)
         self.args = args
+        self.worker = worker
+        self.job = None
+        self.stopping = False
         self.demo = demo is not None
         local = SampleLocal(demo.base / "Local") if self.demo else Local()
         self.panels = [Panel(local, args.local), Panel(demo, args.drive)]
@@ -75,13 +80,31 @@ class Commander(Screen):
             self.message = "Cancelled. Already completed changes remain."
         except (OSError, ValueError, FileError, c.error) as exc:
             self.error = True
-            self.message = str(exc)
-            self.page("Operation failed", str(exc).splitlines() + [
-                "", "Check the affected paths before retrying.", "R Refresh   H Help"])
+            self.message = str(exc).split("\n", 1)[0]
+            hint = "2 then R to refresh the Next once the Pi is idle" if (
+                self.panels[1].side and not self.panels[1].ready) else "R Refresh   H Help"
+            self.page("Operation failed", wrapped(str(exc), 72) + ["", hint])
 
-    def progress(self, text):
-        self.message = text
-        self.draw()
+    def run_request(self, device, operation):
+        """SPI work runs serially on one worker. Only this thread touches curses."""
+        if self.job and self.stopping:
+            raise Cancelled()
+        previous = self.message
+        future = self.worker.submit(operation)
+        while not wait([future], timeout=0.1).done:
+            activity = device.activity
+            if self.job:
+                self.transfer_window(self.job, self.started, activity, self.stopping)
+                self.poll_stop()
+            elif activity:
+                self.message = (f"{activity.step} ({activity.action})  "
+                                f"{monotonic()-activity.started:.1f}s  "
+                                f"Socket limit {activity.limit:g}s")
+                self.draw()
+        self.message = previous
+        return future.result()
+
+    def poll_stop(self):
         self.win.nodelay(True)
         try:
             while True:
@@ -90,9 +113,25 @@ class Commander(Screen):
                 except c.error:
                     break
                 if k == "\x1b":
-                    raise Cancelled()
+                    self.stopping = True
         finally:
             self.win.nodelay(False)
+
+    def progress(self, step):
+        if isinstance(step, TransferProgress):
+            if self.job is None:
+                self.started = monotonic()
+            self.job = step
+            self.message = ""
+            self.transfer_window(step, self.started)
+        else:
+            self.job = None
+            self.message = step
+            self.draw()
+        self.poll_stop()
+        if self.stopping:
+            self.stopping = False
+            raise Cancelled()
 
     def refresh(self, pane):
         if not pane.side:
@@ -113,7 +152,7 @@ class Commander(Screen):
         if not host or any(t in host for t in (":", "/", "@", " ")):
             raise FileError("Enter only a host. Set the port with --port.")
         password = self.ask(f"AlpineNext password · {self.args.user}@{host}", password=True)
-        device = SPI(host, self.args.user, password, self.args.port, self.args.timeout)
+        device = SPI(host, self.args.user, password, self.args.port, self.args.timeout, self.run_request)
         del password
         self.message = f"Listing {self.args.drive} on {host}…"
         self.draw()
@@ -214,7 +253,18 @@ class Commander(Screen):
                 result = self.ops.edit(src.side, child(src.path, item.name), item, self.edit_text)
             src.marked.clear()
             self.message = result
+        except (FileError, OSError) as exc:
+            # A failed exchange may still be running on the Pi. Never stall
+            # the error dialog behind another SPI request or retry a write.
+            if not isinstance(exc, Cancelled):
+                for pane in changed:
+                    if isinstance(pane.side, SPI):
+                        pane.ready = False
+                changed = [p for p in changed if not isinstance(p.side, SPI)]
+            raise
         finally:
+            self.job = None
+            self.stopping = False
             for pane in changed:
                 self.refresh(pane)
 

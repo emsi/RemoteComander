@@ -1,5 +1,6 @@
 """Drawing and modal input for the commander's terminal interface."""
 import curses as c
+from time import monotonic
 import unicodedata as ud
 
 from .operations import Cancelled
@@ -170,7 +171,7 @@ class Screen:
         self.put(height-1, x+1, summary, "marked" if panel.marked else "dir", w-2)
         self.put(height, x, "└"+"─"*(w-2)+"┘", edge, w)
 
-    def draw(self):
+    def draw(self, refresh=True):
         h, w = self.win.getmaxyx()
         self.win.erase()
         if h < 24 or w < 80:
@@ -190,6 +191,47 @@ class Screen:
             x = i*w//10
             self.put(h-1, x, entry[0], "bar", 1, bold=True)
             self.put(h-1, x+1, entry[1:], "focus", (i+1)*w//10-x-1)
+        if refresh:
+            self.win.refresh()
+
+    def transfer_window(self, job, start, activity=None, stopping=False):
+        self.draw(refresh=False)
+        h, w = self.win.getmaxyx()
+        if h < 24 or w < 80:
+            return
+        y, x, n = self.box(f"{job.verb}  {job.number}/{job.count}", 14, 76)
+        now = monotonic()
+        elapsed = int(now - start)
+        item = job.item
+
+        def line(row, text, style="box"):
+            self.put(y+row, x, text, style, n)
+
+        def bar(row, value, total):
+            length = n-7
+            fill = min(length, value*length//total) if total else 0
+            percent = f"{min(100, value*100//total):3d}%" if total else "  --"
+            line(row, "█"*fill + "░"*(length-fill) + "   " + percent, "input")
+
+        line(0, "From  " + fit(item.source, n-6, tail=True))
+        line(1, "To    " + fit(item.target, n-6, tail=True))
+        line(3, f"{job.phase}    {item.entry.size:,} bytes", "title")
+        amount, label = 0, "File"
+        if activity:
+            busy = "◐◓◑◒"[int(now*5) % 4]
+            line(4, f"{busy} {activity.step}  ({activity.action})")
+            line(5, f"Request {now-activity.started:.1f}s    Idle {now-activity.updated:.1f}s    "
+                    f"Socket limit {activity.limit:g}s")
+            if activity.action in ("upload", "download"):
+                amount = activity.done
+                label = "Sent to Pi" if activity.action == "upload" else "Received from Pi"
+        line(6, f"{label}    {amount:,} / {item.entry.size:,} bytes")
+        bar(7, amount, item.entry.size)
+        line(9, f"Copied     {job.completed:,} / {job.total:,} bytes")
+        bar(10, job.completed, job.total)
+        line(11, f"Elapsed    {elapsed//60:02d}:{elapsed%60:02d}")
+        line(13, "Stop requested · waiting for the current request" if stopping
+             else "Esc  Stop between steps", "focus")
         self.win.refresh()
 
     def box(self, title, rows, requested=66):

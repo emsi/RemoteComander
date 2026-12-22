@@ -3,7 +3,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import tempfile
-from threading import Thread
+from threading import Thread, get_ident
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 import unittest
 from urllib.parse import parse_qsl, urlsplit
 
@@ -59,10 +61,16 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != "POST" or self.headers.get_content_type() != "application/octet-stream":
                     return self.send({}, 400)
                 data = self.rfile.read(int(self.headers["Content-Length"]))
+                hook = getattr(self.server, "upload", None)
+                if hook:
+                    return hook(self, files["name"], data)
                 files["name"].write_bytes(data)
                 return self.send({"ok": True, "size": len(data), "name": query["name"]})
             if op == "download":
                 data = files["file"].read_bytes()
+                hook = getattr(self.server, "download", None)
+                if hook:
+                    return hook(self, data)
                 return self.send(data or {"error": "Download failed"})
             if op == "mkdir":
                 files["name"].mkdir()
@@ -117,10 +125,66 @@ class SPITests(unittest.TestCase):
         self.assertEqual((out / name / "empty").read_bytes(), b"")
         self.assertEqual(self.spi.list("D:/"), [])
         actions = {op for _, op, _ in self.server.calls}
-        self.assertEqual(actions, {"list", "download", "upload", "rename",
-                                   "delete", "rmdir", "mkdir"})
+        self.assertEqual(actions, {"list", "download", "upload", "delete", "rmdir", "mkdir"})
         self.assertFalse(any(args.get("file", "").endswith("/empty") and op=="download"
                              for _, op, args in self.server.calls))
+
+    def test_direct_overwrite(self):
+        filename = "Deuteros-Saves.extended.adf"
+        data = bytes(range(256)) * 4097
+        (self.base / "D" / filename).write_bytes(b"old")
+        source = self.base / "local" / filename
+        source.write_bytes(data)
+        ops = Operations(lambda _: None, lambda *_: None, lambda _: True)
+        ops.transfer(Local(), str(source.parent), Local().list(source.parent), self.spi, "D:/")
+        changes = [call for call in self.server.calls if call[1] != "list"]
+        self.assertEqual(changes, [("POST", "upload", {"name": "D:/" + filename})])
+        self.assertEqual(source.read_bytes(), data)
+        self.assertEqual((self.base / "D" / filename).read_bytes(), data)
+
+    def test_pi_error_after_partial_write(self):
+        def fail(handler, path, data):
+            path.write_bytes(data[:55])
+            handler.send({"error": "Upload failed", "code": 7})
+
+        self.server.upload = fail
+        source = self.base / "local/test.adf"
+        source.write_bytes(b"A"*128)
+        ops = Operations(lambda _: None, lambda *_: None, lambda _: True)
+        with self.assertRaises(FileError) as error:
+            ops.transfer(Local(), str(source.parent), Local().list(source.parent), self.spi, "D:/")
+        for text in ("D:/test.adf", "Upload failed", "Error code: 7",
+                     "128 bytes sent", "Card byte count unknown", "partial"):
+            self.assertIn(text, str(error.exception))
+        self.assertEqual((self.base / "D/test.adf").read_bytes(), b"A"*55)
+        self.assertEqual(source.read_bytes(), b"A"*128)
+        self.assertEqual([op for _, op, _ in self.server.calls if op != "list"], ["upload"])
+
+    def test_http_runs_on_a_single_worker(self):
+        from remotecomander.app import Commander
+        worker = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        ui_thread = get_ident()
+        threads = set()
+        commander = Commander.__new__(Commander)
+        commander.worker = worker
+        commander.job = None
+        commander.message = ""
+        commander.draw = lambda: None
+        self.spi.run_request = commander.run_request
+        request = self.spi._http
+
+        def record(*args):
+            threads.add(get_ident())
+            return request(*args)
+
+        with patch.object(self.spi, "_http", record):
+            self.spi.list("C:/")
+            self.spi.write("C:/A", b"test")
+            self.spi.read("C:/A", 4)
+            self.spi.rename("C:/A", "C:/B")
+            self.spi.remove("C:/B", False)
+        self.assertEqual(len(threads), 1)
+        self.assertNotIn(ui_thread, threads)
 
     def test_error_and_wrong_drive(self):
         self.server.fail = {"path": "C:/", "entries": []}

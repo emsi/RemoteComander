@@ -20,6 +20,17 @@ class Item:
     previous: Entry | None = None
 
 
+@dataclass(frozen=True)
+class TransferProgress:
+    verb: str
+    number: int
+    count: int
+    item: Item
+    completed: int
+    total: int
+    phase: str
+
+
 def temporary(storage, path, extension):
     # 8.3 works even in the absence of long filename support.
     name = "RC" + secrets.token_hex(3).upper() + "." + extension
@@ -29,12 +40,12 @@ def temporary(storage, path, extension):
 
 
 def publish(storage, path, data, previous):
-    """Write under a sibling name, then publish. Avoid replaying an uncertain request."""
+    """Save an editor change. File copies do not use this path."""
     storage.expect(path, previous)
     stage = temporary(storage, path, "TMP")
     backup = temporary(storage, path, "BAK") if previous else None
     try:
-        storage.write_new(stage, data, replaces=path if previous else None)
+        storage.write(stage, data, replaces=path if previous else None)
         if storage.read(stage, len(data)) != data:
             raise FileError("Read-back verification failed")
         storage.expect(path, previous)
@@ -127,26 +138,51 @@ class Operations:
         skipped = completed = 0
         digests = {}
         for n, item in enumerate(items, 1):
-            self.progress(f"{verb} {n}/{len(items)}  {completed:,}/{total:,} B  {item.source}")
+            def report(phase):
+                self.progress(TransferProgress(verb, n, len(items), item,
+                                               completed, total, phase))
+
             if item.entry.directory:
+                report("Creating directory" if not item.previous else "Checking directory")
                 if item.previous is None:
                     dst.mkdir(item.target)
                 elif dst.lookup(item.target) != item.previous:
                     raise FileError(f"Directory changed: {item.target}")
                 continue
-            if item.previous and not self.conflict(item.target):
-                skipped += 1
-                continue
-            src.expect(item.source, item.entry)
-            data = src.read(item.source, item.entry.size)
-            self.progress(f"Verify and publish {n}/{len(items)}  {item.target}")
-            publish(dst, item.target, data, item.previous)
+            if item.previous:
+                report("Checking destination")
+                if not self.conflict(item.target):
+                    skipped += 1
+                    continue
+            report("Reading source")
+            try:
+                src.expect(item.source, item.entry)
+                data = src.read(item.source, item.entry.size)
+            except Cancelled:
+                raise
+            except (OSError, FileError) as exc:
+                raise FileError(f"{verb} {n}/{len(items)} · Reading source\n"
+                                f"{item.source}\n{exc}\nDestination not written.") from exc
+
+            if dst.remote:
+                report("Checking destination")
+                dst.expect(item.target, item.previous)
+            report("Writing destination")
+            try:
+                dst.write(item.target, data, item.previous)
+            except Cancelled:
+                raise
+            except (OSError, FileError) as exc:
+                raise FileError(f"{verb} {n}/{len(items)} · Writing destination\n"
+                                f"{item.target}\n{exc}\n"
+                                "Destination may be partial. Source kept. No retry.") from exc
             if move:
                 digests[item.source] = hashlib.sha256(data).digest()
             completed += len(data)
         if move and not skipped:
             for n, item in enumerate(items, 1):
-                self.progress(f"Verify move {n}/{len(items)}  {item.source}")
+                self.progress(TransferProgress(verb, n, len(items), item, completed, total,
+                                               "Verifying before source deletion"))
                 src.expect(item.source, item.entry)
                 new = dst.lookup(item.target)
                 if not new or new.kind != item.entry.kind:
@@ -158,7 +194,8 @@ class Operations:
                             raise FileError(f"File changed, sources retained: {path}")
             self._remove(src, items)
         note = " | sources kept" if move and skipped else ""
-        return f"{verb}: {completed:,} bytes verified | skipped {skipped}{note}"
+        result = "verified" if move and not skipped else "copied"
+        return f"{verb}: {completed:,} bytes {result} | skipped {skipped}{note}"
 
     def rename(self, side, directory, item, name):
         old = child(directory, item.name)

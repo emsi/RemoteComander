@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from remotecomander.operations import Cancelled, Operations, publish
+from remotecomander.operations import Cancelled, Operations, TransferProgress, publish
 from remotecomander.panel import Panel
 from remotecomander.storage import Demo, FileError, Local, SampleLocal, next_path, parent
 
@@ -50,7 +50,8 @@ class TreeTests(unittest.TestCase):
         self.ops.transfer(self.next, "D:/", items, self.local, str(out))
         self.assertEqual(snapshot(out), snapshot(self.source))
         self.assertFalse((self.base / "C/Space Trip").exists())
-        self.assertTrue(any("Verify" in s for s in self.progress))
+        phases = {p.phase for p in self.progress if isinstance(p, TransferProgress)}
+        self.assertTrue({"Reading source", "Writing destination"} <= phases)
 
     def test_collision_preflight(self):
         for name in ("Game", "GAME"):
@@ -90,7 +91,11 @@ class TreeTests(unittest.TestCase):
     def test_cancel_during_move(self):
         (self.source / "a").touch()
         (self.source / "b").touch()
-        self.ops.progress = lambda msg: cancel() if "Move 2/" in msg else None
+        def stop_at_second(step):
+            if isinstance(step, TransferProgress) and step.number == 2:
+                cancel()
+
+        self.ops.progress = stop_at_second
         with self.assertRaises(Cancelled):
             self.send(True)
         self.assertEqual(len(list(self.source.iterdir())), 2)
@@ -106,13 +111,22 @@ class TreeTests(unittest.TestCase):
         self.assertTrue((self.base / "D/Backups/empty").is_dir())
         self.assertFalse(list((self.base / "D").glob("RC*")))
 
+    def test_direct_local_overwrite(self):
+        target = self.source / "NOTES.TXT"
+        target.write_bytes(b"longer original" * 10)
+        before = target.stat().st_ino
+        entry = self.next.lookup("D:/NOTES.TXT")
+        self.ops.transfer(self.next, "D:/", [entry], self.local, str(self.source))
+        self.assertEqual(target.read_bytes(), (self.base / "D/NOTES.TXT").read_bytes())
+        self.assertEqual(target.stat().st_ino, before)
+        self.assertEqual(list(self.source.iterdir()), [target])
+
     def test_bad_readback(self):
         (self.source / "NOTES.TXT").write_text("new")
-        before = (self.base / "D/NOTES.TXT").read_bytes()
         with patch.object(self.next, "read", return_value=b"zzz"):
-            with self.assertRaisesRegex(FileError, "verification failed"):
+            with self.assertRaisesRegex(FileError, "sources retained"):
                 self.send(True)
-        self.assertEqual((self.base / "D/NOTES.TXT").read_bytes(), before)
+        self.assertEqual((self.base / "D/NOTES.TXT").read_bytes(), b"new")
         self.assertTrue((self.source / "NOTES.TXT").exists())
 
     def test_failed_publish_rolls_back(self):
