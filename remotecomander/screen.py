@@ -9,6 +9,35 @@ BACK = ("\x7f", "\b", c.KEY_BACKSPACE)
 COMMANDS = ("1Local", "2Next", "3View", "4Edit", "5Copy", "6Move",
             "7MkDir", "8Delete", "9Rename", "0Menu")
 
+# Foreground, background. Use the xterm color cube so a theme's bright blue
+# and cyan cannot turn the text and its background into near-identical colors.
+PALETTE_256 = {
+    "base": (117, 18),      # sky blue on deep blue
+    "dir": (231, 18),       # white on deep blue
+    "marked": (227, 18),    # yellow on deep blue
+    "focus": (16, 81),      # black on light blue
+    "select": (16, 227),    # black on yellow
+    "bar": (231, 16),       # white on black
+    "warning": (231, 124),  # white on dark red
+    "box": (16, 254),       # black on light gray
+    "input": (231, 17),     # white on navy
+    "title": (16, 87),      # black on bright cyan
+}
+
+# On basic terminals the user controls every color, including blue.
+PALETTE_ANSI = {
+    "base": (c.COLOR_CYAN, c.COLOR_BLACK),
+    "dir": (c.COLOR_WHITE, c.COLOR_BLACK),
+    "marked": (c.COLOR_YELLOW, c.COLOR_BLACK),
+    "focus": (c.COLOR_BLACK, c.COLOR_CYAN),
+    "select": (c.COLOR_BLACK, c.COLOR_YELLOW),
+    "bar": (c.COLOR_WHITE, c.COLOR_BLACK),
+    "warning": (c.COLOR_BLACK, c.COLOR_YELLOW),
+    "box": (c.COLOR_BLACK, c.COLOR_WHITE),
+    "input": (c.COLOR_WHITE, c.COLOR_BLACK),
+    "title": (c.COLOR_WHITE, c.COLOR_BLACK),
+}
+
 
 def clean(text):
     return "".join(ch if ch.isprintable() else "?" for ch in str(text))
@@ -59,19 +88,19 @@ class Screen:
         except c.error:
             pass
         self.colors = {}
-        palette = {
-            "base": (c.COLOR_CYAN, c.COLOR_BLUE), "dir": (c.COLOR_WHITE, c.COLOR_BLUE),
-            "marked": (c.COLOR_YELLOW, c.COLOR_BLUE), "focus": (c.COLOR_BLACK, c.COLOR_CYAN),
-            "select": (c.COLOR_BLACK, c.COLOR_YELLOW), "bar": (c.COLOR_WHITE, c.COLOR_BLACK),
-            "warning": (c.COLOR_WHITE, c.COLOR_RED), "box": (c.COLOR_BLACK, c.COLOR_WHITE),
-            "input": (c.COLOR_WHITE, c.COLOR_BLUE), "title": (c.COLOR_BLUE, c.COLOR_CYAN),
-        }
+        self.no_bold = set()
+        colors = c.COLORS if c.has_colors() else 0
+        # Direct RGB terminals can interpret indexed colors as packed RGB.
+        palette = PALETTE_256 if colors == 256 else PALETTE_ANSI
         for i, (name, pair) in enumerate(palette.items(), 1):
-            if c.has_colors() and c.COLOR_PAIRS > i:
+            if colors >= 8 and c.COLOR_PAIRS > i:
                 c.init_pair(i, *pair)
                 self.colors[name] = c.color_pair(i)
+                # Some themes render bold ANSI black as a much lighter gray.
+                if pair[0] == c.COLOR_BLACK:
+                    self.no_bold.add(name)
             else:
-                self.colors[name] = c.A_REVERSE if name in ("focus", "select", "box", "title") else 0
+                self.colors[name] = c.A_REVERSE if name in ("focus", "select", "box") else 0
         self.win.bkgd(" ", self.colors["bar"])
 
     def put(self, y, x, text, color="base", limit=None, *, bold=False, tail=False):
@@ -82,9 +111,11 @@ class Screen:
         line = fit(text, n, tail)
         if n <= 0:
             return
+        attr = self.colors[color]
+        if bold and color not in self.no_bold:
+            attr |= c.A_BOLD
         try:
-            self.win.addstr(y, x, line + " " * (n-width(line)),
-                            self.colors[color] | (c.A_BOLD if bold else 0))
+            self.win.addstr(y, x, line + " " * (n-width(line)), attr)
         except c.error:
             pass  # Some curses builds signal ERR on the bottom right cell.
 
