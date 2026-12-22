@@ -133,8 +133,15 @@ class Operations:
         items = self._plan(src, directory, selection, dst, destination)
         verb = "Move" if move else "Copy"
         total = sum(i.entry.size for i in items)
-        self.confirm(f"{verb} {len(items)} entries ({total:,} bytes)?",
-                     f"{self._summary(items)}\nTo {destination}")
+        title = f"{verb} {len(items)} entries ({total:,} bytes)?"
+        detail = f"{self._summary(items)}\nTo {destination}"
+        files = sum(not item.entry.directory for item in items)
+        if files > 1:
+            existing = sum(item.previous is not None and not item.entry.directory for item in items)
+            detail += f"\n\nDestination    {existing} existing    {files - existing} new"
+            self.confirm(title, detail, existing)
+        else:
+            self.confirm(title, detail)
         skipped = completed = 0
         digests = {}
         for n, item in enumerate(items, 1):

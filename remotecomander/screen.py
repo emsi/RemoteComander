@@ -289,8 +289,16 @@ class Screen:
             if k == "\x1b" or k in ENTER:
                 raise Cancelled()
 
-    def confirm(self, title, detail):
-        if self.choice(title, detail, " Y Yes    N No    Esc Cancel", ("y", "n")) != "y":
+    def confirm(self, title, detail, existing=0):
+        if existing:
+            key = self.choice(title, detail,
+                              " Y Ask Each   A Overwrite All   S Skip All   N/Esc Cancel",
+                              ("y", "a", "s", "n"))
+            if key in ("a", "s"):
+                self.overwrite_remaining = key == "a"
+        else:
+            key = self.choice(title, detail, " Y Yes    N No    Esc Cancel", ("y", "n"))
+        if key == "n":
             raise Cancelled()
 
     def conflict(self, path):

@@ -47,7 +47,10 @@ class TerminalTests(unittest.TestCase):
         self.keys("Space")
         self.wait("1 marked")
         self.keys("5")
-        self.wait("Copy 4 entries")
+        screen = self.wait("Copy 4 entries")
+        self.assertIn("0 existing    2 new", screen)
+        self.assertIn("Y Yes", screen)
+        self.assertNotIn("Overwrite All", screen)
         self.keys("y")
         self.wait("36 bytes copied")
         self.keys("2", "End", "Enter")
@@ -113,6 +116,48 @@ class TerminalTests(unittest.TestCase):
         self.keys("q")
         self.wait("EXIT-0")
 
+    def test_marked_files_offer_bulk_choices_before_any_upload(self):
+        server = self.connect()
+        local, card = self.base / "local", self.base / "C"
+        (local / "a-new.bin").write_bytes(b"first")
+        (local / "b.bin").write_bytes(b"second")
+        (local / "unmarked.bin").write_bytes(b"leave")
+        for name in ("b.bin", "test.bin", "unmarked.bin"):
+            (card / name).write_bytes(b"old")
+
+        self.keys("r", "Home", "Down", "Space", "Space", "Space")
+        self.wait("3 marked")
+        self.keys("5")
+        screen = self.wait("Copy 3 entries")
+        self.assertIn("2 existing", screen)
+        self.assertIn("1 new", screen)
+        self.assertIn("A Overwrite All", screen)
+        self.assertIn("S Skip All", screen)
+        self.assertIn("N/Esc Cancel", screen)
+        self.assertFalse(any(op == "upload" for _, op, _ in server.calls))
+        self.keys("n")
+        self.wait("Cancelled")
+        self.assertFalse((card / "a-new.bin").exists())
+
+        self.keys("5")
+        self.wait("Copy 3 entries")
+        self.keys("s")
+        self.wait("5 bytes copied | skipped 2")
+        self.assertEqual((card / "a-new.bin").read_bytes(), b"first")
+        self.assertEqual((card / "b.bin").read_bytes(), b"old")
+        self.assertEqual((card / "test.bin").read_bytes(), b"old")
+
+        self.keys("Home", "Down", "Space", "Space", "Space", "5")
+        self.wait("3 existing")
+        self.keys("A")
+        self.wait("16 bytes copied | skipped 0")
+        for name in ("a-new.bin", "b.bin", "test.bin"):
+            self.assertEqual((card / name).read_bytes(), (local / name).read_bytes())
+        self.assertEqual((card / "unmarked.bin").read_bytes(), b"old")
+        self.assertEqual([op for _, op, _ in server.calls if op != "list"], ["upload"] * 4)
+        self.keys("q")
+        self.wait("EXIT-0")
+
     def test_conflict_choices_are_scoped_to_one_transfer(self):
         server = self.connect()
         local, card = self.base / "local", self.base / "C"
@@ -123,7 +168,9 @@ class TerminalTests(unittest.TestCase):
         (card / "Levels/map.bin").write_bytes(b"old")
         (card / "test.bin").write_bytes(b"old")
         self.keys("r", "*", "6")
-        self.wait("Move 4 entries")
+        screen = self.wait("Move 4 entries")
+        self.assertIn("2 existing    1 new", screen)
+        self.assertIn("Y Ask Each", screen)
         self.keys("y")
         screen = self.wait("File already exists")
         self.assertIn("A Overwrite All  S Skip  N Skip All  Esc Cancel", screen)

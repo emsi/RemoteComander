@@ -84,8 +84,11 @@ as part of a recursive operation. Enter does not execute programs.
 2. Reject invalid Next names, traversal components, ambiguous case collisions
    and file/directory conflicts. Treat a failed listing as a failure, never
    as an empty destination. Recheck the selected objects before changes.
-3. On a file conflict offer **O** Overwrite, **A** Overwrite All, **S** Skip,
-   **N** Skip All and **Esc** Cancel. Both bulk choices apply to this and
+3. For multiple files, show existing and new file counts at confirmation.
+   If any files exist, offer **A** Overwrite All, **S** Skip All and **Y**
+   Ask Each before any write. **N** and **Esc** cancel the transfer here.
+   For an individual conflict offer **O** Overwrite, **A** Overwrite All,
+   **S** Skip, **N** Skip All and **Esc** Cancel. Bulk choices apply to this and
    subsequent file conflicts in the current copy or move, including
    subdirectories. Reset the choice on completion, cancellation or error.
    Skip All still transfers new files. Copy directly to the requested

@@ -101,10 +101,14 @@ confirmation. There is no trash folder.
 
 - Copies include hidden files, nested directories and empty entries. Existing
   directories merge. Extra destination files stay in place.
-- When a file exists, press **O** to overwrite it, **S** to skip it or
-  **Esc** to stop. **A Overwrite All** and **N Skip All** apply to this
-  conflict and all remaining conflicts in the current copy or move,
-  including subdirectories. New files still transfer. The next operation
+- When transferring several files, the first **Copy** or **Move** dialog
+  counts existing and new files, including files in subdirectories. If any
+  exist, press **A** to overwrite all matches, **S** to skip all matches,
+  or **Y** to decide individually. **N** or **Esc** cancels before any
+  files are written. New files still transfer with Skip All.
+- In the individual **File already exists** dialog, press **O** to overwrite
+  one file, **S** to skip one or **Esc** to stop. **A Overwrite All** and
+  **N Skip All** apply to this and remaining conflicts. The next transfer
   asks again.
 - The manager checks the tree before writing. Links, special files, incompatible
   names and ambiguous case matches can stop a transfer. Each request uses a
